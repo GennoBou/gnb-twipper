@@ -144,7 +144,7 @@
     <span class="btn-text">{autoState.isLockedByOtherTab ? i18n.t("gnbLockedOtherTabBtn") : "GNB ▾"}</span>
   </button>
 
-  <!-- Quick Skip Button & Timer Badge (自タブでAUTOモード時のみ表示) -->
+  <!-- Quick Skip Button & Timer Badge (自タブでAUTOモード時) / Quick Start Button (AUTO停止時) -->
   {#if autoState.isActive && !autoState.isLockedByOtherTab}
     {#if !autoState.isStandby}
       <button class="gnb-quick-skip-btn" onclick={() => props.onSkip?.()} title={i18n.t("titleSkip")}>
@@ -162,6 +162,11 @@
         <span class="standby-text">{liveStreamers.length === 1 ? i18n.t("standbySingle") : i18n.t("standbyNone")}</span>
       </div>
     {/if}
+  {:else if !autoState.isLockedByOtherTab}
+    <button type="button" class="gnb-quick-start-btn" onclick={() => props.onToggleAuto?.()} title={i18n.t("titleAutoStart")}>
+      <span>AUTO</span>
+      <Play size={14} />
+    </button>
   {/if}
 
   <!-- Dropdown Popover Menu -->
@@ -635,6 +640,37 @@
   }
 
   .gnb-quick-skip-btn:active {
+    transform: translateY(0);
+  }
+
+  .gnb-quick-start-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    height: 2.6rem;
+    padding: 0 10px;
+    border-radius: 6px;
+    box-sizing: border-box;
+    background: #2563eb;
+    color: #ffffff;
+    border: none;
+    font-weight: 700;
+    font-size: 11px;
+    line-height: 1;
+    cursor: pointer;
+    box-shadow: 0 2px 6px rgba(37, 99, 235, 0.35);
+    transition: all 0.2s ease;
+    white-space: nowrap;
+  }
+
+  .gnb-quick-start-btn:hover {
+    background: #1d4ed8;
+    transform: translateY(-1px);
+    box-shadow: 0 4px 10px rgba(37, 99, 235, 0.5);
+  }
+
+  .gnb-quick-start-btn:active {
     transform: translateY(0);
   }
 

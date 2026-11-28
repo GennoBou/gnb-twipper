@@ -59,6 +59,7 @@ describe('src/content/GnbNavTrigger.svelte Component Test', () => {
     await vi.waitFor(() => {
       expect(target.textContent).toContain('2:30');
     });
+    expect(target.querySelector('.gnb-quick-start-btn')).toBeNull();
   });
 
   it('オートモード切り替えボタンをクリックした際に onToggleAuto コールバックが実行される', async () => {
@@ -86,13 +87,14 @@ describe('src/content/GnbNavTrigger.svelte Component Test', () => {
       },
     });
 
-    // トリガーボタンまたはトグルボタンをクリック
-    const buttons = Array.from(target.querySelectorAll('button'));
-    const toggleButton = buttons.find((b) => b.getAttribute('title')?.includes('オートモード') || b.textContent?.includes('開始'));
-    if (toggleButton) {
-      toggleButton.click();
-      expect(onToggleAuto).toHaveBeenCalledTimes(1);
-    }
+    const startBtn = target.querySelector('.gnb-quick-start-btn') as HTMLButtonElement | null;
+    expect(startBtn).not.toBeNull();
+    expect(startBtn?.textContent).toContain('AUTO');
+    expect(startBtn?.getAttribute('title')).toBe('オートモード開始');
+    expect(target.querySelector('.gnb-quick-skip-btn')).toBeNull();
+
+    startBtn?.click();
+    expect(onToggleAuto).toHaveBeenCalledTimes(1);
   });
 
   it('スキップボタンをクリックした際に onSkip コールバックが実行される', async () => {
@@ -161,8 +163,9 @@ describe('src/content/GnbNavTrigger.svelte Component Test', () => {
       expect(triggerBtn?.classList.contains('locked-other-tab')).toBe(true);
     });
 
-    // Skip ボタンとタイマーは非表示であること
+    // Skip ボタン、開始ボタン、およびタイマーは非表示であること
     expect(target.querySelector('.gnb-quick-skip-btn')).toBeNull();
+    expect(target.querySelector('.gnb-quick-start-btn')).toBeNull();
     expect(target.querySelector('.gnb-timer-text')).toBeNull();
 
     // トリガーボタンをクリックしてドロップダウンを開く
