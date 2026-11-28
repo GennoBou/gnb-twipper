@@ -4,6 +4,20 @@ All notable changes to **GNB Twipper for Twitch** will be documented in this fil
 
 ---
 
+## [1.0.3] - 2026-11-29
+
+### 日本語 (Japanese)
+
+- **ナビバーにオート巡回クイック開始ボタンを追加**: オートモード停止中、Twitch 上部ナビゲーションバーの「GNB」ボタン横に `AUTO ▷` ボタンを表示し、1クリックで自動巡回を開始できるよう改善しました。
+- **セキュリティ強化**: カスタム CSS の難読化バイパス対策・URL サニタイズ処理およびビルド／リリースワークフローのセキュリティを強化しました。
+
+### English
+
+- **Quick Auto-Start Button in Navbar**: Added a compact `AUTO ▷` button next to the "GNB" button in the Twitch top navigation bar when Auto Mode is inactive, allowing one-click start of auto-rotation.
+- **Security Hardening**: Strengthened custom CSS obfuscation/URL sanitization and hardened the build and release workflow.
+
+---
+
 ## [1.0.2] - 2026-11-16
 
 ### 日本語 (Japanese)
