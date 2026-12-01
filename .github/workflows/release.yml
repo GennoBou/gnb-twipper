@@ -45,7 +45,7 @@ jobs:
         run: npm ci
 
       - name: Setup wepub
-        uses: iorate/wepub/setup@fc99f54390af6bc8218d1eeda0a994198cd25831 # v1
+        uses: iorate/wepub/setup@2dc00a112fcaba73f2b0c2c17dd9605950527582 # v1
 
       - name: Resolve release tag
         id: meta
