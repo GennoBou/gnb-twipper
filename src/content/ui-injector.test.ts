@@ -171,5 +171,47 @@ describe('src/content/ui-injector.ts', () => {
       expect(urlResult.safeCss).not.toContain('attacker.example');
       expect(urlResult.safeCss).toContain('color: white');
     });
+
+    it('image-set() / -webkit-image-set() による外部 URL 参照を遮断する', () => {
+      const standard = 'div { background-image: image-set("https://evil.example/a.png" 1x, "https://evil.example/b.png" 2x); color: red; }';
+      const res1 = sanitizeCustomCss(standard);
+      expect(res1.isValid).toBe(false);
+      expect(res1.safeCss).not.toContain('evil.example');
+      expect(res1.safeCss).toContain('color: red');
+
+      const prefixed = "div { background-image: -webkit-image-set('http://evil.example/a.png' 1x); color: blue; }";
+      const res2 = sanitizeCustomCss(prefixed);
+      expect(res2.isValid).toBe(false);
+      expect(res2.safeCss).not.toContain('evil.example');
+      expect(res2.safeCss).toContain('color: blue');
+    });
+
+    it('CSS 行継続エスケープによる url() バイパスを遮断する', () => {
+      const lfCss = 'div { background: url("htt\\\nps://evil.example/leak"); color: white; }';
+      const resLf = sanitizeCustomCss(lfCss);
+      expect(resLf.isValid).toBe(false);
+      expect(resLf.safeCss).not.toContain('evil.example');
+      expect(resLf.safeCss).toContain('color: white');
+
+      const crlfCss = 'div { background: url("htt\\\r\nps://evil.example/leak"); color: white; }';
+      const resCrlf = sanitizeCustomCss(crlfCss);
+      expect(resCrlf.isValid).toBe(false);
+      expect(resCrlf.safeCss).not.toContain('evil.example');
+      expect(resCrlf.safeCss).toContain('color: white');
+    });
+
+    it('引用符内に括弧やセミコロンを含む外部 url() / @import を完全に遮断する', () => {
+      const urlWithSpecial = 'div { background: url("https://evil.example/a\'b)c"); color: white; }';
+      const urlRes = sanitizeCustomCss(urlWithSpecial);
+      expect(urlRes.isValid).toBe(false);
+      expect(urlRes.safeCss).not.toContain('evil.example');
+      expect(urlRes.safeCss).toContain('color: white');
+
+      const importWithSemicolon = '@import "https://evil.example/a;b.css"; body { color: blue; }';
+      const importRes = sanitizeCustomCss(importWithSemicolon);
+      expect(importRes.isValid).toBe(false);
+      expect(importRes.safeCss).not.toContain('evil.example');
+      expect(importRes.safeCss).toContain('color: blue');
+    });
   });
 });
