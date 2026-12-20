@@ -417,4 +417,80 @@ describe('background.ts chrome.runtime.onMessage listener integration', () => {
       });
     });
   });
+
+  describe('メッセージ境界とデータ最小化', () => {
+    it('Content Script からの GET_SETTINGS では customJs が空文字になり、Options ページには本来の customJs が返る', async () => {
+      const saveRes = vi.fn();
+      messageListener(
+        {
+          type: 'SAVE_SETTINGS',
+          settings: { customJs: 'console.log("secret-script");' },
+        },
+        { url: 'chrome-extension://mock-id/src/options/index.html', tab: { id: 10, url: 'chrome-extension://mock-id/src/options/index.html' } },
+        saveRes
+      );
+      await vi.waitFor(() => {
+        expect(saveRes).toHaveBeenCalled();
+      });
+
+      const contentRes = vi.fn();
+      messageListener(
+        { type: 'GET_SETTINGS' },
+        { url: 'https://www.twitch.tv/shroud', tab: { id: 101, url: 'https://www.twitch.tv/shroud' } },
+        contentRes
+      );
+      expect(contentRes.mock.calls[0][0].settings.customJs).toBe('');
+
+      const optionsRes = vi.fn();
+      messageListener(
+        { type: 'GET_SETTINGS' },
+        { url: 'chrome-extension://mock-id/src/options/index.html', tab: { id: 10, url: 'chrome-extension://mock-id/src/options/index.html' } },
+        optionsRes
+      );
+      expect(optionsRes.mock.calls[0][0].settings.customJs).toBe('console.log("secret-script");');
+    });
+
+    it('UPDATE_STREAMERS_FROM_DOM は非 Twitch 送信元 URL を拒否し、profile_image_url を再サニタイズする', async () => {
+      const blockedRes = vi.fn();
+      messageListener(
+        {
+          type: 'UPDATE_STREAMERS_FROM_DOM',
+          streamers: [{ user_login: 'evil_user', user_name: 'Evil' }],
+        },
+        { url: 'https://evil.example/page', tab: { id: 999, url: 'https://evil.example/page' } },
+        blockedRes
+      );
+      expect(blockedRes).toHaveBeenCalledWith(expect.objectContaining({ success: false }));
+
+      const okRes = vi.fn();
+      messageListener(
+        {
+          type: 'UPDATE_STREAMERS_FROM_DOM',
+          streamers: [
+            {
+              user_login: 'safe_user',
+              user_name: 'Safe User',
+              profile_image_url: 'javascript:alert(1)',
+            },
+            {
+              user_login: '!!!',
+              user_name: 'Invalid Login',
+            },
+          ],
+        },
+        { url: 'https://www.twitch.tv/safe_user', tab: { id: 101, url: 'https://www.twitch.tv/safe_user' } },
+        okRes
+      );
+      expect(okRes).toHaveBeenCalledWith(expect.objectContaining({ success: true }));
+
+      await vi.waitFor(() => {
+        const stateRes = vi.fn();
+        messageListener({ type: 'GET_SETTINGS' }, { tab: { id: 101 } }, stateRes);
+        const list = stateRes.mock.calls[0][0].liveStreamers;
+        expect(list).toHaveLength(1);
+        expect(list[0].user_login).toBe('safe_user');
+        expect(list[0].profile_image_url).toBe('');
+      });
+    });
+  });
 });

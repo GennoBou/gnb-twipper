@@ -849,4 +849,27 @@ describe('lockedSubOnlyLogins の管理とセッション永続化', () => {
   });
 });
 
+describe('isTwitchTabUrl / getContentSafeSettings', () => {
+  it('isTwitchTabUrl は HTTPS の twitch.tv ドメインのみ許可し HTTP や偽装ドメインを拒否する', async () => {
+    const { isTwitchTabUrl } = await import('./background');
+    expect(isTwitchTabUrl('https://www.twitch.tv/shroud')).toBe(true);
+    expect(isTwitchTabUrl('https://twitch.tv/')).toBe(true);
+    expect(isTwitchTabUrl('http://www.twitch.tv/shroud')).toBe(false);
+    expect(isTwitchTabUrl('javascript:alert(1)')).toBe(false);
+    expect(isTwitchTabUrl('https://evil-twitch.tv/shroud')).toBe(false);
+    expect(isTwitchTabUrl('https://twitch.tv.attacker.example/')).toBe(false);
+  });
+
+  it('getContentSafeSettings は customJs のみを空文字にマスクして他設定を保持する', async () => {
+    const { getContentSafeSettings } = await import('./background');
+    const safe = getContentSafeSettings({
+      ...sampleSettings,
+      customCss: 'body { color: red; }',
+      customJs: 'console.log("secret");',
+    });
+    expect(safe.customJs).toBe('');
+    expect(safe.customCss).toBe('body { color: red; }');
+  });
+});
+
 

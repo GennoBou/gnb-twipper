@@ -1,5 +1,5 @@
 import type { AppSettings, StreamInfo, AutoState, ExtensionMessage } from '../types';
-import { extractChannelFromUrl } from '../utils/url';
+import { extractChannelFromUrl, sanitizeProfileImageUrl } from '../utils/url';
 import { getRotationTargetStreamers as getRotationTargetStreamersUtil, getAutoRotationCandidates as getAutoRotationCandidatesUtil } from './rotation';
 import { getTwitchAuthToken, getTwitchDeviceId } from './auth';
 import { syncCustomUserScript, checkUserScriptsStatus, getUserScriptsApi } from './userScripts';
@@ -35,6 +35,8 @@ export {
   setPrimaryTabId,
   getLockedSubOnlyLogins,
   setLockedSubOnlyLogins,
+  isTwitchTabUrl,
+  getContentSafeSettings,
 };
 
 console.log('[gnb-twipper] Background Service Worker Initialized');
@@ -328,12 +330,16 @@ chrome.storage.local.get(['detectedClientId'], (res) => {
 });
 
 // Twitch タブからの GQL パケットをリアルタイム監視し、Client-ID を検出したら有効化
+const CLIENT_ID_PATTERN = /^[a-zA-Z0-9]{10,64}$/;
 if (typeof chrome !== 'undefined' && chrome.webRequest && chrome.webRequest.onBeforeSendHeaders) {
   chrome.webRequest.onBeforeSendHeaders.addListener(
     (details) => {
+      if (details.initiator && !isTwitchTabUrl(details.initiator)) {
+        return undefined;
+      }
       if (details.requestHeaders) {
         const clientHeader = details.requestHeaders.find((h) => h.name.toLowerCase() === 'client-id');
-        if (clientHeader && clientHeader.value) {
+        if (clientHeader && clientHeader.value && CLIENT_ID_PATTERN.test(clientHeader.value)) {
           if (dynamicClientId !== clientHeader.value) {
             console.log('[gnb-twipper] [Auto Detect] Captured valid Client-ID from Twitch packet');
             dynamicClientId = clientHeader.value;
@@ -815,12 +821,13 @@ function navigateToChannel(channel: string, targetTabId?: number) {
 // Broadcast Auto State to all tabs/popups
 function broadcastState() {
   const targetStreamers = getRotationTargetStreamers();
+  const contentSafeSettings = getContentSafeSettings(settings);
   if (cachedTwitchTabIds.size > 0) {
     cachedTwitchTabIds.forEach((tabId) => {
       chrome.tabs.sendMessage(tabId, {
         type: 'AUTO_STATE_UPDATE',
         autoState: getAutoStateForTab(tabId),
-        settings,
+        settings: contentSafeSettings,
         liveStreamers: targetStreamers,
       }).catch(() => {});
     });
@@ -832,7 +839,7 @@ function broadcastState() {
           chrome.tabs.sendMessage(tab.id, {
             type: 'AUTO_STATE_UPDATE',
             autoState: getAutoStateForTab(tab.id),
-            settings,
+            settings: contentSafeSettings,
             liveStreamers: targetStreamers,
           }).catch(() => {});
         }
@@ -865,7 +872,11 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
       if (liveStreamers.length === 0) {
         requestDomScrapeFromTabs();
       }
-      sendResponse({ settings, autoState: getAutoStateForTab(senderTabId), liveStreamers: getRotationTargetStreamers() });
+      sendResponse({
+        settings: getSettingsForSender(sender),
+        autoState: getAutoStateForTab(senderTabId),
+        liveStreamers: getRotationTargetStreamers(),
+      });
       break;
     }
 
@@ -1020,11 +1031,19 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
     case 'GET_AUTO_STATE': {
       if (liveStreamers.length === 0) {
         fetchFollowedLiveChannels().then(() => {
-          sendResponse({ autoState: getAutoStateForTab(senderTabId), settings, liveStreamers: getRotationTargetStreamers() });
+          sendResponse({
+            autoState: getAutoStateForTab(senderTabId),
+            settings: getSettingsForSender(sender),
+            liveStreamers: getRotationTargetStreamers(),
+          });
         });
         return true; // Keep message channel open for async response
       } else {
-        sendResponse({ autoState: getAutoStateForTab(senderTabId), settings, liveStreamers: getRotationTargetStreamers() });
+        sendResponse({
+          autoState: getAutoStateForTab(senderTabId),
+          settings: getSettingsForSender(sender),
+          liveStreamers: getRotationTargetStreamers(),
+        });
         break;
       }
     }
@@ -1038,9 +1057,37 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
     }
 
     case 'UPDATE_STREAMERS_FROM_DOM': {
+      const senderUrl = sender?.url || sender?.tab?.url;
+      if (
+        (typeof chrome !== 'undefined' && chrome.runtime?.id && sender?.id && sender.id !== chrome.runtime.id) ||
+        (senderUrl && !isAuthorizedSettingsSender(sender) && !isTwitchTabUrl(senderUrl))
+      ) {
+        console.warn('[gnb-twipper] Blocked UPDATE_STREAMERS_FROM_DOM from unauthorized sender:', senderUrl);
+        sendResponse({ success: false, count: liveStreamers.length });
+        break;
+      }
       if (message.streamers && Array.isArray(message.streamers)) {
-        console.log('[gnb-twipper] Received streamers from DOM:', message.streamers.length);
-        const domStreamers = message.streamers;
+        const domStreamers: StreamInfo[] = [];
+        for (const item of message.streamers) {
+          if (!item || typeof item.user_login !== 'string') continue;
+          const safeLogin = item.user_login.trim().replace(/[^a-zA-Z0-9_]/g, '');
+          if (!safeLogin) continue;
+          domStreamers.push({
+            user_login: safeLogin,
+            user_name: typeof item.user_name === 'string' && item.user_name.trim() ? item.user_name : safeLogin,
+            game_name: typeof item.game_name === 'string' ? item.game_name : undefined,
+            title: typeof item.title === 'string' ? item.title : undefined,
+            profile_image_url: sanitizeProfileImageUrl(
+              typeof item.profile_image_url === 'string' ? item.profile_image_url : ''
+            ),
+            viewer_count:
+              typeof item.viewer_count === 'number' && Number.isFinite(item.viewer_count) && item.viewer_count >= 0
+                ? item.viewer_count
+                : 0,
+            is_sub_only: typeof item.is_sub_only === 'boolean' ? item.is_sub_only : undefined,
+          });
+        }
+        console.log('[gnb-twipper] Received streamers from DOM:', domStreamers.length);
         checkSubOnlyAuthViaGql(domStreamers).then((subOnlyMap) => {
           const existingMap = new Map<string, StreamInfo>();
           for (const old of liveStreamers) {
@@ -1063,7 +1110,7 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
           broadcastState();
         });
 
-        if (message.streamers.length > 0) {
+        if (domStreamers.length > 0) {
           zeroStreamerCount = 0;
           if (domScrapeRetryTimer) clearTimeout(domScrapeRetryTimer);
 
@@ -1107,10 +1154,30 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   }
 });
 
+/**
+ * Content Script 向けに不要なカスタム JS 本体を除外した設定オブジェクトを返す
+ */
+function getContentSafeSettings(appSettings: AppSettings): AppSettings {
+  if (!appSettings.customJs) return appSettings;
+  return { ...appSettings, customJs: '' };
+}
+
+/**
+ * 送信元に応じて設定オブジェクトを返す（Content Script には customJs 本体を渡さない）
+ */
+function getSettingsForSender(sender?: chrome.runtime.MessageSender): AppSettings {
+  if (sender?.tab && !isAuthorizedSettingsSender(sender)) {
+    return getContentSafeSettings(settings);
+  }
+  return settings;
+}
+
 function isTwitchTabUrl(url?: string): boolean {
   if (!url) return false;
   try {
-    const host = new URL(url).hostname.toLowerCase();
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
     return host === 'twitch.tv' || host.endsWith('.twitch.tv');
   } catch {
     return false;
