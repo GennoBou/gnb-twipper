@@ -12,10 +12,25 @@ function isTwitchCookieDomain(domain?: string): boolean {
 }
 
 /**
+ * cookies.getAll の結果から正規 twitch.tv ドメインかつセキュアな Cookie を選択する
+ * secure === false の平文 Cookie は除外し、secure === true を最優先で採用する
+ */
+function findValidTwitchCookie(
+  cookies?: chrome.cookies.Cookie[] | null
+): chrome.cookies.Cookie | undefined {
+  if (!cookies || cookies.length === 0) return undefined;
+  const candidates = cookies.filter(
+    (c) => isTwitchCookieDomain(c.domain) && Boolean(c.value) && c.secure !== false
+  );
+  if (candidates.length === 0) return undefined;
+  return candidates.find((c) => c.secure === true) || candidates[0];
+}
+
+/**
  * Twitch の auth-token Cookie を取得する
  * 1. www.twitch.tv の Cookie
  * 2. gql.twitch.tv の Cookie
- * 3. ドメイン名が twitch.tv に一致する Cookie (getAll)
+ * 3. ドメイン名が twitch.tv に一致するセキュアな Cookie (getAll)
  * の優先順位でフォールバック探索を行う
  */
 export async function getTwitchAuthToken(): Promise<string | null> {
@@ -38,7 +53,7 @@ export async function getTwitchAuthToken(): Promise<string | null> {
           return;
         }
         chrome.cookies.getAll({ name: 'auth-token' }, (cookies) => {
-          const match = cookies?.find((c) => isTwitchCookieDomain(c.domain));
+          const match = findValidTwitchCookie(cookies);
           if (match && match.value) {
             console.log('[gnb-twipper] Auth-token found via cookies.getAll search for twitch.tv');
             resolve(match.value);
@@ -67,7 +82,7 @@ export async function getTwitchDeviceId(): Promise<string | null> {
         resolve(cookie.value);
       } else {
         chrome.cookies.getAll({ name: 'unique_id' }, (cookies) => {
-          const match = cookies?.find((c) => isTwitchCookieDomain(c.domain));
+          const match = findValidTwitchCookie(cookies);
           resolve(match ? match.value : null);
         });
       }

@@ -116,6 +116,36 @@ describe('src/background/auth.ts', () => {
       const token = await getTwitchAuthToken();
       expect(token).toBeNull();
     });
+
+    it('cookies.getAll フォールバックで secure: false の auth-token Cookie を除外し secure: true を優先する', async () => {
+      (globalThis as any).chrome = {
+        cookies: {
+          get: vi.fn((_details, cb) => cb(null)),
+          getAll: vi.fn((_details, cb) =>
+            cb([
+              { value: 'insecure_token', domain: '.twitch.tv', secure: false },
+              { value: 'unspecified_secure_token', domain: '.twitch.tv' },
+              { value: 'secure_token', domain: '.twitch.tv', secure: true },
+            ])
+          ),
+        },
+      };
+
+      expect(await getTwitchAuthToken()).toBe('secure_token');
+    });
+
+    it('cookies.getAll フォールバックで secure: false の Cookie しか存在しない場合は null を返す', async () => {
+      (globalThis as any).chrome = {
+        cookies: {
+          get: vi.fn((_details, cb) => cb(null)),
+          getAll: vi.fn((_details, cb) =>
+            cb([{ value: 'insecure_only', domain: '.twitch.tv', secure: false }])
+          ),
+        },
+      };
+
+      expect(await getTwitchAuthToken()).toBeNull();
+    });
   });
 
   describe('getTwitchDeviceId', () => {
