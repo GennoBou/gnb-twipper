@@ -42,7 +42,7 @@ export function normalizeLanguageCode(langCode: string): string {
   if (lower.startsWith("fr")) return "fr";
   if (lower.startsWith("zh")) return "zh-TW";
   if (lower.startsWith("en")) return "en";
-  return langCode in translations ? langCode : "en";
+  return Object.hasOwn(translations, langCode) ? langCode : "en";
 }
 
 // 初期言語の自動判定 (ブラウザ設定に合わせて自動選択、未サポート時は英語)
@@ -69,7 +69,7 @@ export const i18n = {
    */
   set lang(value: string) {
     const candidate = normalizeLanguageCode(value);
-    const nextLang = candidate in translations ? candidate : "en";
+    const nextLang = Object.hasOwn(translations, candidate) ? candidate : "en";
     if (currentLang !== nextLang) {
       currentLang = nextLang;
     }
@@ -84,11 +84,13 @@ export const i18n = {
    * 指定されたキーの翻訳文字列を取得
    */
   t(key: string, params?: Record<string, string | number>): string {
-    const dict = translations[currentLang] || translations.en;
-    let str = dict[key] || translations.en[key] || key;
+    const dict = Object.hasOwn(translations, currentLang) ? translations[currentLang] : translations.en;
+    const translated = Object.hasOwn(dict, key) ? dict[key] : undefined;
+    const fallback = Object.hasOwn(translations.en, key) ? translations.en[key] : undefined;
+    let str = translated || fallback || key;
     if (params) {
       Object.entries(params).forEach(([k, v]) => {
-        str = str.replace(new RegExp(`\\{${k}\\}`, 'g'), String(v));
+        str = str.replaceAll(`{${k}}`, () => String(v));
       });
     }
     return str;

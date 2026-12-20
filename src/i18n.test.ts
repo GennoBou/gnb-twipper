@@ -162,6 +162,16 @@ describe("i18n object", () => {
     expect(i18n.lang).toBe("it");
     expect(i18n.t("greeting", { name: "World" })).toBe("Ciao World");
   });
+
+  it("t() の置換値に $& や $1 が含まれてもリテラルとして展開され、プロトタイプ名キーと衝突しないこと", () => {
+    i18n.registerLocale("test-safe", {
+      msg: "Hello {name}",
+    });
+    i18n.lang = "test-safe";
+    expect(i18n.t("msg", { name: "$& $1" })).toBe("Hello $& $1");
+    expect(i18n.t("constructor")).toBe("constructor");
+    expect(i18n.t("toString")).toBe("toString");
+  });
 });
 
 describe("Locale dictionaries completeness and integrity", () => {
