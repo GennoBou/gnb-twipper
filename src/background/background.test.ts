@@ -647,7 +647,7 @@ describe('syncCustomUserScript', () => {
     expect(mockChrome.userScripts.register).toHaveBeenCalledWith([
       {
         id: 'gnb-twipper-custom-script',
-        matches: ['*://*.twitch.tv/*'],
+        matches: ['https://www.twitch.tv/*'],
         js: [{ code: 'console.log("hello")' }],
         world: 'USER_SCRIPT',
         runAt: 'document_idle',

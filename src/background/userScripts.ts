@@ -46,7 +46,7 @@ export async function syncCustomUserScript(appSettings: AppSettings): Promise<{ 
       await userScriptsApi.register([
         {
           id: scriptId,
-          matches: ['*://*.twitch.tv/*'],
+          matches: ['https://www.twitch.tv/*'],
           js: [{ code: appSettings.customJs }],
           world: 'USER_SCRIPT',
           runAt: 'document_idle',
