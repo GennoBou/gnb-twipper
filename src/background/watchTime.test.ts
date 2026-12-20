@@ -96,5 +96,20 @@ describe('src/background/watchTime.ts', () => {
       expect(result).toEqual([]);
       expect(getWatchTimeMap()).toEqual({});
     });
+
+    it('constructor / toString / hasOwnProperty のようなプロトタイプ名でも衝突せず数値として扱える', () => {
+      expect(incrementWatchTime('constructor')).toBe(1);
+      expect(incrementWatchTime('toString')).toBe(1);
+      expect(incrementWatchTime('hasOwnProperty')).toBe(1);
+
+      const attached = attachWatchTimeAndCleanup([
+        { user_login: 'constructor', user_name: 'Constructor' },
+        { user_login: 'toString', user_name: 'ToString' },
+        { user_login: 'valueOf', user_name: 'ValueOf' },
+      ]);
+      expect(attached[0].watch_time_seconds).toBe(1);
+      expect(attached[1].watch_time_seconds).toBe(1);
+      expect(attached[2].watch_time_seconds).toBe(0);
+    });
   });
 });

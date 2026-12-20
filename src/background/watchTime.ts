@@ -5,7 +5,7 @@ import type { StreamInfo } from '../types';
  * キー: user_login (小文字)
  * 値: 累積視聴秒数
  */
-export const watchTimeMap: Record<string, number> = {};
+export const watchTimeMap: Record<string, number> = Object.create(null);
 
 /**
  * 外部から watchTimeMap の状態を置換する（テストやリセット用）
@@ -15,7 +15,9 @@ export function setWatchTimeMap(map: Record<string, number>): void {
   for (const key of Object.keys(watchTimeMap)) {
     delete watchTimeMap[key];
   }
-  Object.assign(watchTimeMap, map);
+  for (const [key, value] of Object.entries(map)) {
+    watchTimeMap[key] = value;
+  }
 }
 
 /**

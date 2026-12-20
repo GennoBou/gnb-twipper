@@ -113,7 +113,9 @@ export async function checkSubOnlyAuthViaGql(
   authToken: string | null,
   deviceId: string | null
 ): Promise<Record<string, boolean>> {
-  if (!streamersOrLogins || streamersOrLogins.length === 0 || !clientId) return {};
+  if (!streamersOrLogins || streamersOrLogins.length === 0 || !clientId) {
+    return Object.create(null);
+  }
 
   try {
     const headers: Record<string, string> = {
@@ -146,10 +148,10 @@ export async function checkSubOnlyAuthViaGql(
       body: JSON.stringify(bodyPayload),
     });
 
-    if (!response.ok) return {};
+    if (!response.ok) return Object.create(null);
 
     const data = await response.json();
-    const subOnlyMap: Record<string, boolean> = {};
+    const subOnlyMap: Record<string, boolean> = Object.create(null);
 
     if (Array.isArray(data)) {
       data.forEach((item: GqlPlaybackAccessTokenResponseItem, idx: number) => {
@@ -165,6 +167,6 @@ export async function checkSubOnlyAuthViaGql(
     return subOnlyMap;
   } catch (e) {
     console.error('[gnb-twipper] Error checking sub-only API status:', e);
-    return {};
+    return Object.create(null);
   }
 }

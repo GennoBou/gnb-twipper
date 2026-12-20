@@ -283,5 +283,20 @@ describe('src/background/gql.ts', () => {
         valid_sub_only: true,
       });
     });
+
+    it('constructor / toString / hasOwnProperty のようなログイン名でもプロトタイププロパティと衝突しない', async () => {
+      const mockGqlResponse = [
+        { data: { streamPlaybackAccessToken: { authorization: { isForbidden: false } } } },
+      ];
+      globalThis.fetch = vi.fn(() =>
+        Promise.resolve(new Response(JSON.stringify(mockGqlResponse), { status: 200 }))
+      );
+
+      const result = await checkSubOnlyAuthViaGql(['normal_user'], 'client_id_123', null, null);
+      expect(result['normal_user']).toBe(false);
+      expect(result['constructor']).toBeUndefined();
+      expect(result['toString']).toBeUndefined();
+      expect(result['hasOwnProperty']).toBeUndefined();
+    });
   });
 });
