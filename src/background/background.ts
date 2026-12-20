@@ -33,6 +33,8 @@ export {
   checkSubOnlyAuthViaGql,
   getPrimaryTabId,
   setPrimaryTabId,
+  getLockedSubOnlyLogins,
+  setLockedSubOnlyLogins,
 };
 
 console.log('[gnb-twipper] Background Service Worker Initialized');
@@ -47,7 +49,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   customJsEnabled: false,
   excludedChannels: [],
   skipSubOnlyStreams: false,
-  allowSubOnlyFreePreview: true,
+  allowSubOnlyFreePreview: false,
 };
 
 const INITIAL_PRIORITY_WATCH_TIME_SECONDS = 600; // 10分 (初期目標視聴時間: 未視聴・新規配信者の優先巡回基準)
@@ -83,6 +85,81 @@ updateExcludedLoginsCache();
 let liveStreamers: StreamInfo[] = [];
 let liveStreamersByLogin = new Map<string, StreamInfo>();
 
+// 無料プレビュー終了（ロック検知済み）チャンネル集合（小文字 login）
+let lockedSubOnlyLogins: Set<string> = new Set();
+
+/**
+ * ロック検知済みチャンネル集合をセッションストレージへ永続化する
+ */
+function persistLockedSubOnlyLogins(): void {
+  try {
+    if (typeof chrome !== 'undefined' && chrome.storage?.session?.set) {
+      Promise.resolve(
+        chrome.storage.session.set({ lockedSubOnlyLogins: Array.from(lockedSubOnlyLogins) })
+      ).catch(() => {});
+    }
+  } catch {
+    // テスト環境等で session storage が未定義の場合は無視
+  }
+}
+
+/**
+ * 指定チャンネルをサブスクロック検知済みとして記録する
+ */
+function markSubOnlyLocked(login: string): void {
+  const key = login.trim().toLowerCase();
+  if (!key || lockedSubOnlyLogins.has(key)) return;
+  lockedSubOnlyLogins.add(key);
+  persistLockedSubOnlyLogins();
+}
+
+/**
+ * 指定チャンネルのサブスクロック検知済み状態を解除する
+ */
+function unmarkSubOnlyLocked(login: string): void {
+  const key = login.trim().toLowerCase();
+  if (!key || !lockedSubOnlyLogins.has(key)) return;
+  lockedSubOnlyLogins.delete(key);
+  persistLockedSubOnlyLogins();
+}
+
+/**
+ * 配信終了してライブ一覧から消えたチャンネルのロック検知済み状態をクリーンアップする
+ */
+function cleanupLockedSubOnlyLogins(streamers: StreamInfo[]): void {
+  if (lockedSubOnlyLogins.size === 0) return;
+  const liveSet = new Set(streamers.map((s) => s.user_login.toLowerCase()));
+  let changed = false;
+  for (const login of lockedSubOnlyLogins) {
+    if (!liveSet.has(login)) {
+      lockedSubOnlyLogins.delete(login);
+      changed = true;
+    }
+  }
+  if (changed) {
+    persistLockedSubOnlyLogins();
+  }
+}
+
+/**
+ * 現在のロック検知済みチャンネル集合を取得する（テスト・診断用）
+ */
+function getLockedSubOnlyLogins(): Set<string> {
+  return new Set(lockedSubOnlyLogins);
+}
+
+/**
+ * ロック検知済みチャンネル集合を置換する（テスト用）
+ */
+function setLockedSubOnlyLogins(logins: Iterable<string>): void {
+  lockedSubOnlyLogins = new Set(
+    Array.from(logins)
+      .map((l) => l.trim().toLowerCase())
+      .filter(Boolean)
+  );
+  persistLockedSubOnlyLogins();
+}
+
 function updateLiveStreamers(newStreamers: StreamInfo[]): void {
   liveStreamers = newStreamers;
   const newMap = new Map<string, StreamInfo>();
@@ -90,6 +167,7 @@ function updateLiveStreamers(newStreamers: StreamInfo[]): void {
     newMap.set(s.user_login.toLowerCase(), s);
   }
   liveStreamersByLogin = newMap;
+  cleanupLockedSubOnlyLogins(newStreamers);
 }
 let autoState: AutoState = {
   isActive: false,
@@ -129,13 +207,23 @@ function setPrimaryTabId(tabId: number | null): void {
   }
 }
 
-// Service Worker 再起動時にプライマリタブ ID を復元
+// Service Worker 再起動時にプライマリタブ ID とロック検知済みチャンネル集合を復元
 try {
   if (typeof chrome !== 'undefined' && chrome.storage?.session?.get) {
-    Promise.resolve(chrome.storage.session.get(['primaryTabId']))
+    Promise.resolve(chrome.storage.session.get(['primaryTabId', 'lockedSubOnlyLogins']))
       .then((res) => {
         if (res && typeof res.primaryTabId === 'number' && primaryTabId === null) {
           primaryTabId = res.primaryTabId;
+        }
+        if (res && Array.isArray(res.lockedSubOnlyLogins)) {
+          for (const item of res.lockedSubOnlyLogins) {
+            if (typeof item === 'string') {
+              const key = item.trim().toLowerCase();
+              if (key) {
+                lockedSubOnlyLogins.add(key);
+              }
+            }
+          }
         }
       })
       .catch(() => {});
@@ -564,7 +652,7 @@ function getRotationTargetStreamers(): StreamInfo[] {
 
 // Helper to get eligible streamers for auto-rotation
 function getAutoRotationCandidates(): StreamInfo[] {
-  return getAutoRotationCandidatesUtil(liveStreamers, settings, cachedExcludedLogins);
+  return getAutoRotationCandidatesUtil(liveStreamers, settings, cachedExcludedLogins, lockedSubOnlyLogins);
 }
 
 // 配信者一覧の更新や設定変更時に、オートモードの状態（通常巡回 / 待機）を自動判定・遷移
@@ -867,6 +955,7 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
       console.log('[gnb-twipper] Sub-only stream lock detected on channel:', message.channel);
       if (message.channel) {
         const targetLogin = message.channel.toLowerCase();
+        markSubOnlyLocked(targetLogin);
         const streamer = liveStreamers.find((s) => s.user_login.toLowerCase() === targetLogin);
         if (streamer && !streamer.is_sub_only) {
           streamer.is_sub_only = true;
@@ -891,6 +980,7 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
       console.log('[gnb-twipper] Offline stream detected on channel:', message.channel);
       if (message.channel) {
         const targetLogin = message.channel.toLowerCase();
+        unmarkSubOnlyLocked(targetLogin);
         const prevCount = liveStreamers.length;
         updateLiveStreamers(liveStreamers.filter((s) => s.user_login.toLowerCase() !== targetLogin));
         delete watchTimeMap[targetLogin];
@@ -910,6 +1000,7 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
     case 'SELECT_STREAMER': {
       const safeChannel = message.channel.trim().replace(/[^a-zA-Z0-9_]/g, '');
       if (safeChannel) {
+        unmarkSubOnlyLocked(safeChannel);
         if (autoState.isActive && typeof senderTabId === 'number') {
           setPrimaryTabId(senderTabId);
         }

@@ -108,7 +108,7 @@ Open settings by clicking "Options" in the extension popup or the settings gear 
 | **Rotation Interval** | Time spent on each streamer during normal rotation | 3 min |
 | **Auto Start on Launch** | Automatically begin rotation when Twitch or browser opens | OFF |
 | **Skip Sub-Only Streams** | Automatically skip unsubscribed subscriber-only streams | ON |
-| **Allow Free Preview** | Stay on sub-only streams during the free preview period | ON |
+| **Allow Free Preview** | Stay on sub-only streams during the free preview period | OFF |
 | **Excluded Channels** | List of usernames/URLs excluded from rotation queue | None |
 | **Display Language** | UI language (Japanese, English, Spanish, Portuguese, German, French, Traditional Chinese) | Browser default |
 | **Custom CSS / JS** | User-defined custom styles and scripts for Twitch (Advanced) | Disabled |

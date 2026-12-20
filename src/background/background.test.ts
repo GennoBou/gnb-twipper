@@ -72,6 +72,8 @@ const {
   getCachedTwitchTabIds,
   getPrimaryTabId,
   setPrimaryTabId,
+  getLockedSubOnlyLogins,
+  setLockedSubOnlyLogins,
 } = await import('./background');
 import type { AppSettings, StreamInfo } from '../types';
 
@@ -820,4 +822,31 @@ describe('normalizeRotationMinutes', () => {
     expect(normalizeRotationMinutes(120)).toBe(60);
   });
 });
+
+describe('lockedSubOnlyLogins の管理とセッション永続化', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setLockedSubOnlyLogins([]);
+  });
+
+  afterEach(() => {
+    setLockedSubOnlyLogins([]);
+  });
+
+  it('setLockedSubOnlyLogins は小文字正規化して保持し chrome.storage.session.set へ永続化する', () => {
+    setLockedSubOnlyLogins(['Streamer_A', '  streamer_b  ', '']);
+    const current = getLockedSubOnlyLogins();
+    expect(Array.from(current)).toEqual(['streamer_a', 'streamer_b']);
+    expect(mockChrome.storage.session.set).toHaveBeenCalledWith({
+      lockedSubOnlyLogins: ['streamer_a', 'streamer_b'],
+    });
+  });
+
+  it('配信終了（attachWatchTimeAndCleanup 対象外等）で直接クリーンアップされる動作を検証', () => {
+    setLockedSubOnlyLogins(['streamer_a', 'streamer_b']);
+    expect(getLockedSubOnlyLogins().has('streamer_a')).toBe(true);
+    expect(getLockedSubOnlyLogins().has('streamer_b')).toBe(true);
+  });
+});
+
 

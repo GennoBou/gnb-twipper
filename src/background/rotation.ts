@@ -27,16 +27,23 @@ export function getRotationTargetStreamers(
 }
 
 /**
- * Helper to get eligible streamers for auto-rotation
+ * オート巡回の候補配信者リストを取得する
  */
 export function getAutoRotationCandidates(
   liveStreamers: StreamInfo[],
   settings: AppSettings,
-  cachedExcludedLogins?: Set<string>
+  cachedExcludedLogins?: Set<string>,
+  lockedSubOnlyLogins?: ReadonlySet<string>
 ): StreamInfo[] {
   const targets = getRotationTargetStreamers(liveStreamers, settings, cachedExcludedLogins);
-  if (settings.skipSubOnlyStreams && !settings.allowSubOnlyFreePreview) {
+  if (!settings.skipSubOnlyStreams) {
+    return targets;
+  }
+  if (!settings.allowSubOnlyFreePreview) {
     return targets.filter((streamer) => !streamer.is_sub_only);
+  }
+  if (lockedSubOnlyLogins && lockedSubOnlyLogins.size > 0) {
+    return targets.filter((streamer) => !lockedSubOnlyLogins.has(streamer.user_login.toLowerCase()));
   }
   return targets;
 }

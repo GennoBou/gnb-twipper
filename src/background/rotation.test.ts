@@ -12,7 +12,7 @@ const defaultSettings: AppSettings = {
   customJsEnabled: false,
   excludedChannels: [],
   skipSubOnlyStreams: false,
-  allowSubOnlyFreePreview: true,
+  allowSubOnlyFreePreview: false,
 };
 
 const mockStreamers: StreamInfo[] = [
@@ -96,6 +96,41 @@ describe('getAutoRotationCandidates', () => {
       allowSubOnlyFreePreview: true,
     };
     const result = getAutoRotationCandidates(mockStreamers, settings);
+    expect(result).toHaveLength(3);
+  });
+
+  it('should filter out locked sub-only streams when allowSubOnlyFreePreview is true and lockedSubOnlyLogins contains them (case-insensitive)', () => {
+    const settings: AppSettings = {
+      ...defaultSettings,
+      skipSubOnlyStreams: true,
+      allowSubOnlyFreePreview: true,
+    };
+    const lockedSet = new Set(['streamer_b']);
+    const mixedCaseStreamers: StreamInfo[] = [
+      ...mockStreamers.filter((s) => s.user_login !== 'streamer_b'),
+      {
+        user_login: 'Streamer_B',
+        user_name: 'Streamer B',
+        is_sub_only: true,
+      },
+      {
+        user_login: 'streamer_d',
+        user_name: 'Streamer D',
+        is_sub_only: true,
+      },
+    ];
+    const result = getAutoRotationCandidates(mixedCaseStreamers, settings, undefined, lockedSet);
+    expect(result.map((s) => s.user_login)).toEqual(['streamer_a', 'streamer_c', 'streamer_d']);
+  });
+
+  it('should NOT filter out locked sub-only streams when skipSubOnlyStreams is false', () => {
+    const settings: AppSettings = {
+      ...defaultSettings,
+      skipSubOnlyStreams: false,
+      allowSubOnlyFreePreview: true,
+    };
+    const lockedSet = new Set(['streamer_b']);
+    const result = getAutoRotationCandidates(mockStreamers, settings, undefined, lockedSet);
     expect(result).toHaveLength(3);
   });
 

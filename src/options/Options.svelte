@@ -20,7 +20,7 @@
     customJsEnabled: false,
     excludedChannels: [],
     skipSubOnlyStreams: false,
-    allowSubOnlyFreePreview: true,
+    allowSubOnlyFreePreview: false,
   });
 
   let saveState = $state<"idle" | "saving" | "saved">("idle");

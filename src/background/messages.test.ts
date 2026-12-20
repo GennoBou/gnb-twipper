@@ -98,6 +98,7 @@ describe('background.ts chrome.runtime.onMessage listener integration', () => {
     expect(response).toHaveProperty('settings');
     expect(response).toHaveProperty('autoState');
     expect(response).toHaveProperty('liveStreamers');
+    expect(response.settings.allowSubOnlyFreePreview).toBe(false);
   });
 
   it('START_AUTO_MODE および STOP_AUTO_MODE でオートモードの開始・停止が動作する', () => {
@@ -310,6 +311,110 @@ describe('background.ts chrome.runtime.onMessage listener integration', () => {
       const stoppedAfterLeaveRes = vi.fn();
       messageListener({ type: 'GET_SETTINGS' }, { tab: { id: 202 } }, stoppedAfterLeaveRes);
       expect(stoppedAfterLeaveRes.mock.calls[0][0].autoState.isActive).toBe(false);
+    });
+  });
+
+  describe('サブスク限定配信の無料プレビュー終了（ロック検知済み）一時除外', () => {
+    let getLockedSubOnlyLogins: () => Set<string>;
+    let setLockedSubOnlyLogins: (logins: Iterable<string>) => void;
+
+    beforeEach(async () => {
+      const bg = await import('./background');
+      getLockedSubOnlyLogins = bg.getLockedSubOnlyLogins;
+      setLockedSubOnlyLogins = bg.setLockedSubOnlyLogins;
+      setLockedSubOnlyLogins([]);
+      mockChrome.tabs.query.mockImplementation((_queryInfo: any, cb: any) =>
+        cb && cb([{ id: 101, url: 'https://www.twitch.tv/sub_a', active: true }])
+      );
+      mockChrome.tabs.sendMessage.mockImplementation(() => Promise.resolve());
+
+      // skipSubOnlyStreams: true, allowSubOnlyFreePreview: true を設定
+      const saveRes = vi.fn();
+      messageListener(
+        {
+          type: 'SAVE_SETTINGS',
+          settings: { skipSubOnlyStreams: true, allowSubOnlyFreePreview: true },
+        },
+        {},
+        saveRes
+      );
+      await vi.waitFor(() => {
+        expect(saveRes).toHaveBeenCalled();
+      });
+
+      // サブスク限定配信2枠を DOM 更新として登録
+      const domRes = vi.fn();
+      messageListener(
+        {
+          type: 'UPDATE_STREAMERS_FROM_DOM',
+          streamers: [
+            { user_login: 'sub_a', user_name: 'Sub A', is_sub_only: true },
+            { user_login: 'sub_b', user_name: 'Sub B', is_sub_only: true },
+          ],
+        },
+        { tab: { id: 101 } },
+        domRes
+      );
+      await vi.waitFor(() => {
+        const stateRes = vi.fn();
+        messageListener({ type: 'GET_SETTINGS' }, { tab: { id: 101 } }, stateRes);
+        expect(stateRes.mock.calls[0][0].liveStreamers).toHaveLength(2);
+      });
+    });
+
+    afterEach(() => {
+      messageListener({ type: 'STOP_AUTO_MODE' }, {}, vi.fn());
+      setLockedSubOnlyLogins([]);
+    });
+
+    it('2つのサブスク限定配信で順次ロック検知されても交互スキップ（ピンポン）せず待機へ移行する', async () => {
+      messageListener({ type: 'START_AUTO_MODE' }, { tab: { id: 101 } }, vi.fn());
+      vi.clearAllMocks();
+
+      // 1枠目 sub_a でロック検知 -> sub_b へ遷移し候補残り1人のためスタンバイ
+      messageListener({ type: 'DETECTED_SUB_ONLY_LOCK', channel: 'sub_a' }, { tab: { id: 101 } }, vi.fn());
+      await vi.waitFor(() => {
+        expect(getLockedSubOnlyLogins().has('sub_a')).toBe(true);
+      });
+
+      const afterFirstLockRes = vi.fn();
+      messageListener({ type: 'GET_SETTINGS' }, { tab: { id: 101 } }, afterFirstLockRes);
+      expect(afterFirstLockRes.mock.calls[0][0].autoState.currentChannel).toBe('sub_b');
+      expect(afterFirstLockRes.mock.calls[0][0].autoState.isStandby).toBe(true);
+
+      vi.clearAllMocks();
+
+      // 2枠目 sub_b でもロック検知 -> 候補0人のためスタンバイ維持し sub_a へ戻らない
+      messageListener({ type: 'DETECTED_SUB_ONLY_LOCK', channel: 'sub_b' }, { tab: { id: 101 } }, vi.fn());
+      await vi.waitFor(() => {
+        expect(getLockedSubOnlyLogins().has('sub_b')).toBe(true);
+      });
+
+      const afterSecondLockRes = vi.fn();
+      messageListener({ type: 'GET_SETTINGS' }, { tab: { id: 101 } }, afterSecondLockRes);
+      expect(afterSecondLockRes.mock.calls[0][0].autoState.isStandby).toBe(true);
+      expect(afterSecondLockRes.mock.calls[0][0].autoState.currentChannel).toBe('sub_b');
+      expect(mockChrome.tabs.sendMessage).not.toHaveBeenCalledWith(
+        101,
+        expect.objectContaining({ type: 'NAVIGATE_TO_CHANNEL_REPLACE', channel: 'sub_a' })
+      );
+    });
+
+    it('SELECT_STREAMER による手動選択または DETECTED_OFFLINE でロック検知済み状態が解除される', async () => {
+      setLockedSubOnlyLogins(['sub_a', 'sub_b']);
+      expect(getLockedSubOnlyLogins().size).toBe(2);
+
+      // 手動選択で sub_a のロック済み状態を解除
+      messageListener({ type: 'SELECT_STREAMER', channel: 'sub_a' }, { tab: { id: 101 } }, vi.fn());
+      expect(getLockedSubOnlyLogins().has('sub_a')).toBe(false);
+      expect(getLockedSubOnlyLogins().has('sub_b')).toBe(true);
+
+      // オフライン検知で sub_b のロック済み状態を解除
+      messageListener({ type: 'START_AUTO_MODE' }, { tab: { id: 101 } }, vi.fn());
+      messageListener({ type: 'DETECTED_OFFLINE', channel: 'sub_b' }, { tab: { id: 101 } }, vi.fn());
+      await vi.waitFor(() => {
+        expect(getLockedSubOnlyLogins().has('sub_b')).toBe(false);
+      });
     });
   });
 });
