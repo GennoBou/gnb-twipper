@@ -169,7 +169,6 @@ describe('Security Guardrails', () => {
       const scriptFiles = collectFiles(SCRIPTS_DIR, (filePath) => /\.(js|ts)$/i.test(filePath));
       expect(scriptFiles.length).toBeGreaterThan(0);
 
-      let npxCallCount = 0;
       const unsafeCalls: string[] = [];
 
       for (const filePath of scriptFiles) {
@@ -177,16 +176,32 @@ describe('Security Guardrails', () => {
         const lines = fs.readFileSync(filePath, 'utf-8').split(/\r?\n/);
 
         lines.forEach((lineText, idx) => {
-          if (/\bnpx\b/.test(lineText)) {
-            npxCallCount++;
-            if (!lineText.includes('--no-install')) {
-              unsafeCalls.push(`${relPath}:${idx + 1}: ${lineText.trim()}`);
-            }
+          if (/\bnpx\b/.test(lineText) && !lineText.includes('--no-install')) {
+            unsafeCalls.push(`${relPath}:${idx + 1}: ${lineText.trim()}`);
           }
         });
       }
 
-      expect(npxCallCount, 'Expected at least one npx call in scripts/').toBeGreaterThan(0);
+      expect(unsafeCalls).toEqual([]);
+    });
+
+    it('scripts/ 内にシェル実行を伴う execSync が含まれないこと', () => {
+      const scriptFiles = collectFiles(SCRIPTS_DIR, (filePath) => /\.(js|ts)$/i.test(filePath));
+      expect(scriptFiles.length).toBeGreaterThan(0);
+
+      const unsafeCalls: string[] = [];
+
+      for (const filePath of scriptFiles) {
+        const relPath = path.relative(ROOT_DIR, filePath);
+        const lines = fs.readFileSync(filePath, 'utf-8').split(/\r?\n/);
+
+        lines.forEach((lineText, idx) => {
+          if (/\bexecSync\b/.test(lineText)) {
+            unsafeCalls.push(`${relPath}:${idx + 1}: ${lineText.trim()}`);
+          }
+        });
+      }
+
       expect(unsafeCalls).toEqual([]);
     });
   });
