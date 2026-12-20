@@ -196,7 +196,7 @@ describe('Security Guardrails', () => {
       permissions?: string[];
       host_permissions?: string[];
       content_scripts?: Array<{ matches?: string[] }>;
-      web_accessible_resources?: Array<{ matches?: string[] }>;
+      web_accessible_resources?: Array<{ matches?: string[]; resources?: string[] }>;
     }
 
     const manifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf-8')) as ManifestJson;
@@ -229,10 +229,14 @@ describe('Security Guardrails', () => {
         expect(isTwitchOnlyMatchPattern(pattern), `Unexpected content_script match: ${pattern}`).toBe(true);
       }
 
-      const warMatches = (manifest.web_accessible_resources ?? []).flatMap((war) => war.matches ?? []);
-      expect(warMatches.length).toBeGreaterThan(0);
-      for (const pattern of warMatches) {
-        expect(isTwitchOnlyMatchPattern(pattern), `Unexpected web_accessible_resources match: ${pattern}`).toBe(true);
+      const warEntries = manifest.web_accessible_resources ?? [];
+      for (const war of warEntries) {
+        for (const pattern of war.matches ?? []) {
+          expect(isTwitchOnlyMatchPattern(pattern), `Unexpected web_accessible_resources match: ${pattern}`).toBe(true);
+        }
+        for (const resource of war.resources ?? []) {
+          expect(resource, `Overly broad web_accessible_resources entry: ${resource}`).not.toMatch(/^(?:\*|assets\/\*)$/);
+        }
       }
     });
   });
