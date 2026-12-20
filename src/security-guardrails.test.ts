@@ -151,6 +151,17 @@ describe('Security Guardrails', () => {
       expect(joinedRuns).toContain('firefox-extension-${RELEASE_TAG}.zip');
       expect(joinedRuns).toContain('source-code-${RELEASE_TAG}.zip');
     });
+
+    it('release.yml でビルド・公開前に npm test が実行されること', () => {
+      const releasePath = path.join(WORKFLOWS_DIR, 'release.yml');
+      const content = fs.readFileSync(releasePath, 'utf-8');
+      const runBlocks = extractRunBlocks(content);
+      const testBlockIndex = runBlocks.findIndex((b) => b.block.trim() === 'npm test');
+      const buildBlockIndex = runBlocks.findIndex((b) => b.block.trim() === 'npm run build');
+
+      expect(testBlockIndex).toBeGreaterThanOrEqual(0);
+      expect(buildBlockIndex).toBeGreaterThan(testBlockIndex);
+    });
   });
 
   describe('Build Scripts (scripts/)', () => {

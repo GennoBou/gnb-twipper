@@ -63,6 +63,9 @@ jobs:
       - name: Run Svelte & TypeScript check
         run: npm run check
 
+      - name: Run unit & security guardrail tests
+        run: npm test
+
       - name: Build extension bundle
         run: npm run build
 
